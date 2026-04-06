@@ -1,7 +1,9 @@
 package com.sybaseconnect.config;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
@@ -29,6 +31,14 @@ public final class AppConfig {
 
     public Map<String, ConnectionProfile> getConnections() {
         return connections;
+    }
+
+    public List<ConnectionProfile> getConnectionList() {
+        return Collections.unmodifiableList(new ArrayList<ConnectionProfile>(connections.values()));
+    }
+
+    public ConnectionProfile getConnection(String alias) {
+        return connections.get(alias);
     }
 
     public Properties getSecrets() {

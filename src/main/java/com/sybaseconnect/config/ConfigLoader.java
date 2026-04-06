@@ -5,8 +5,10 @@ import com.sybaseconnect.db.DriverType;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -55,6 +57,9 @@ public final class ConfigLoader {
         String database = trim(properties.getProperty(prefix + "database"));
         String user = required(properties, prefix + "user");
         String driverClass = trim(properties.getProperty(prefix + "driverClass"));
+        String label = trim(properties.getProperty(prefix + "label"));
+        String environment = trim(properties.getProperty(prefix + "environment"));
+        List<String> allowedDatabases = splitCsv(properties.getProperty(prefix + "allowedDatabases"));
         int port = 0;
 
         if (url == null || url.isEmpty()) {
@@ -74,7 +79,7 @@ public final class ConfigLoader {
             }
         }
 
-        return new ConnectionProfile(alias, driverType, host, port, database, user, url, driverClass);
+        return new ConnectionProfile(alias, label, environment, driverType, host, port, database, allowedDatabases, user, url, driverClass);
     }
 
     private File resolveConfigFile(String path) {
@@ -145,6 +150,22 @@ public final class ConfigLoader {
             throw new ConfigException("Missing " + key);
         }
         return value;
+    }
+
+    private List<String> splitCsv(String raw) {
+        List<String> values = new ArrayList<String>();
+        String trimmed = trim(raw);
+        if (trimmed == null || trimmed.isEmpty()) {
+            return values;
+        }
+        String[] parts = trimmed.split(",");
+        for (int i = 0; i < parts.length; i++) {
+            String item = trim(parts[i]);
+            if (item != null && !item.isEmpty() && !values.contains(item)) {
+                values.add(item);
+            }
+        }
+        return values;
     }
 
     private String trim(String value) {

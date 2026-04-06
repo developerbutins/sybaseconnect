@@ -4,10 +4,16 @@ import com.sybaseconnect.cli.CliInput;
 import com.sybaseconnect.cli.CliParser;
 import com.sybaseconnect.config.AppConfig;
 import com.sybaseconnect.config.ConfigLoader;
+import com.sybaseconnect.config.ConnectionProfile;
 import com.sybaseconnect.db.ConnectionResolver;
 import com.sybaseconnect.db.QueryResult;
+import com.sybaseconnect.domain.ProcedureDetails;
 import com.sybaseconnect.export.ExportFormat;
 import com.sybaseconnect.export.ResultExporter;
+import com.sybaseconnect.mcp.json.JsonParser;
+import com.sybaseconnect.mcp.json.JsonWriter;
+import com.sybaseconnect.sybase.SybaseService;
+import com.sybaseconnect.sybase.SybaseSqlSupport;
 import com.sybaseconnect.util.TextTokenizer;
 
 import java.io.File;
@@ -18,6 +24,7 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -29,11 +36,17 @@ public final class SelfTestMain {
 
     public static void main(String[] args) throws Exception {
         testConfigLoading();
+        testConfigMetadataLoading();
         testPasswordResolutionPriority();
         testProcedureOptionOrder();
         testViewSql();
         testExporters();
         testTokenizer();
+        testJsonRoundTrip();
+        testSqlModeValidation();
+        testObjectNameValidation();
+        testAlterValidation();
+        testProcedureDetailsDefaults();
         System.out.println("Self-tests passed.");
     }
 
@@ -65,6 +78,31 @@ public final class SelfTestMain {
         assertEquals("prod_fin_read", config.getDefaultConnection(), "default connection");
         assertEquals(2, config.getConnections().size(), "connection count");
         assertEquals("secret1", config.getSecrets().getProperty("secret.prod_fin_read.password"), "secret file");
+    }
+
+    private static void testConfigMetadataLoading() throws Exception {
+        File dir = Files.createTempDirectory("sybaseconnect-config-meta").toFile();
+        File app = new File(dir, "app.properties");
+        write(app,
+                "runtime.javaHome=C:\\Java\\jdk-11\n"
+                        + "runtime.jconnectJar=C:\\drivers\\jconn4.jar\n"
+                        + "runtime.jtdsJar=C:\\drivers\\jtds.jar\n"
+                        + "app.defaultConnection=prod_fin_read\n"
+                        + "conn.prod_fin_read.label=Finance Read\n"
+                        + "conn.prod_fin_read.environment=prod\n"
+                        + "conn.prod_fin_read.driver=jconnect\n"
+                        + "conn.prod_fin_read.host=127.0.0.1\n"
+                        + "conn.prod_fin_read.port=5000\n"
+                        + "conn.prod_fin_read.database=finance\n"
+                        + "conn.prod_fin_read.allowedDatabases=finance,finance_reporting\n"
+                        + "conn.prod_fin_read.user=report_user\n");
+
+        AppConfig config = new ConfigLoader().load(app.getAbsolutePath(), new File(dir, "missing.properties").getAbsolutePath());
+        ConnectionProfile profile = config.getConnection("prod_fin_read");
+        assertEquals("Finance Read", profile.getLabel(), "connection label");
+        assertEquals("prod", profile.getEnvironment(), "connection environment");
+        assertEquals(2, profile.getAllowedDatabases().size(), "allowed database count");
+        assertEquals("finance_reporting", profile.getAllowedDatabases().get(1), "allowed database value");
     }
 
     private static void testPasswordResolutionPriority() throws Exception {
@@ -108,15 +146,15 @@ public final class SelfTestMain {
                 "--out", "status=INTEGER",
                 "--in", "mode=FULL"
         });
-        assertEquals(3, ToolSupport.buildProcedureCall(input).getParameters().size(), "parameter count");
-        assertEquals("job_id", ToolSupport.buildProcedureCall(input).getParameters().get(0).getName(), "first parameter");
-        assertEquals("status", ToolSupport.buildProcedureCall(input).getParameters().get(1).getName(), "second parameter");
-        assertEquals("mode", ToolSupport.buildProcedureCall(input).getParameters().get(2).getName(), "third parameter");
+        assertEquals(3, SybaseSqlSupport.buildProcedureCall(input).getParameters().size(), "parameter count");
+        assertEquals("job_id", SybaseSqlSupport.buildProcedureCall(input).getParameters().get(0).getName(), "first parameter");
+        assertEquals("status", SybaseSqlSupport.buildProcedureCall(input).getParameters().get(1).getName(), "second parameter");
+        assertEquals("mode", SybaseSqlSupport.buildProcedureCall(input).getParameters().get(2).getName(), "third parameter");
     }
 
     private static void testViewSql() {
         assertEquals("select top 10 * from dbo.my_view",
-                ToolSupport.buildViewSql("dbo.my_view", "10"),
+                SybaseSqlSupport.buildViewSql("dbo.my_view", "10"),
                 "view sql");
     }
 
@@ -148,6 +186,88 @@ public final class SelfTestMain {
         assertEquals("select * from dbo.t", tokens[2], "quoted token");
     }
 
+    private static void testJsonRoundTrip() {
+        Map<String, Object> payload = new LinkedHashMap<String, Object>();
+        payload.put("name", "alpha");
+        payload.put("count", Integer.valueOf(2));
+        payload.put("active", Boolean.TRUE);
+        payload.put("items", listOf("x", "y"));
+        String json = JsonWriter.write(payload);
+        Map parsed = (Map) JsonParser.parse(json);
+        assertEquals("alpha", parsed.get("name"), "json name");
+        assertEquals(Integer.valueOf(2), parsed.get("count"), "json count");
+        assertEquals(Boolean.TRUE, parsed.get("active"), "json boolean");
+    }
+
+    private static void testSqlModeValidation() {
+        SybaseService.ensureReadOnlySql("select * from dbo.t");
+        SybaseService.ensureReadOnlySql("with x as (select 1) select * from x");
+        SybaseService.ensureStatementSql("update dbo.jobs set status='DONE'");
+
+        assertThrows("read only guard", new ThrowingRunnable() {
+            public void run() {
+                SybaseService.ensureReadOnlySql("delete from dbo.jobs");
+            }
+        });
+        assertThrows("statement guard", new ThrowingRunnable() {
+            public void run() {
+                SybaseService.ensureStatementSql("select * from dbo.jobs");
+            }
+        });
+        assertThrows("multiple statement guard", new ThrowingRunnable() {
+            public void run() {
+                SybaseService.ensureStatementSql("update dbo.jobs set status='DONE'; delete from dbo.jobs");
+            }
+        });
+    }
+
+    private static void testObjectNameValidation() {
+        assertThrows("invalid object name", new ThrowingRunnable() {
+            public void run() throws Exception {
+                File dir = Files.createTempDirectory("sybaseconnect-invalid-object").toFile();
+                File app = new File(dir, "app.properties");
+                write(app,
+                        "runtime.jconnectJar=/opt/jconn4.jar\n"
+                                + "runtime.jtdsJar=/opt/jtds.jar\n"
+                                + "app.defaultConnection=prod_fin_read\n"
+                                + "conn.prod_fin_read.driver=jconnect\n"
+                                + "conn.prod_fin_read.host=127.0.0.1\n"
+                                + "conn.prod_fin_read.port=5000\n"
+                                + "conn.prod_fin_read.database=finance\n"
+                                + "conn.prod_fin_read.user=report_user\n");
+                AppConfig config = new ConfigLoader().load(app.getAbsolutePath(), new File(dir, "missing.properties").getAbsolutePath());
+                SybaseService service = new SybaseService(config);
+                service.createTable("prod_fin_read", "pw", null, "dbo.bad-name;drop", listOfStrings("id int"));
+            }
+        });
+    }
+
+    private static void testAlterValidation() {
+        assertThrows("missing alter clauses", new ThrowingRunnable() {
+            public void run() throws Exception {
+                File dir = Files.createTempDirectory("sybaseconnect-alter-validation").toFile();
+                File app = new File(dir, "app.properties");
+                write(app,
+                        "runtime.jconnectJar=/opt/jconn4.jar\n"
+                                + "runtime.jtdsJar=/opt/jtds.jar\n"
+                                + "app.defaultConnection=prod_fin_read\n"
+                                + "conn.prod_fin_read.driver=jconnect\n"
+                                + "conn.prod_fin_read.host=127.0.0.1\n"
+                                + "conn.prod_fin_read.port=5000\n"
+                                + "conn.prod_fin_read.database=finance\n"
+                                + "conn.prod_fin_read.user=report_user\n");
+                AppConfig config = new ConfigLoader().load(app.getAbsolutePath(), new File(dir, "missing.properties").getAbsolutePath());
+                SybaseService service = new SybaseService(config);
+                service.alterTable("prod_fin_read", "pw", null, "dbo.jobs", new ArrayList<String>());
+            }
+        });
+    }
+
+    private static void testProcedureDetailsDefaults() {
+        ProcedureDetails details = new ProcedureDetails("finance", "dbo", "run_job", "sample");
+        assertEquals(0, details.getParameters().size(), "default procedure parameters");
+    }
+
     private static void write(File file, String content) throws Exception {
         Writer writer = new OutputStreamWriter(new FileOutputStream(file), UTF8);
         try {
@@ -171,5 +291,33 @@ public final class SelfTestMain {
         if (!condition) {
             throw new AssertionError("Assertion failed: " + label);
         }
+    }
+
+    private static void assertThrows(String label, ThrowingRunnable runnable) {
+        try {
+            runnable.run();
+        } catch (RuntimeException e) {
+            return;
+        } catch (Exception e) {
+            return;
+        }
+        throw new AssertionError("Expected failure: " + label);
+    }
+
+    private static List<Object> listOf(Object first, Object second) {
+        List<Object> list = new ArrayList<Object>();
+        list.add(first);
+        list.add(second);
+        return list;
+    }
+
+    private static List<String> listOfStrings(String first) {
+        List<String> list = new ArrayList<String>();
+        list.add(first);
+        return list;
+    }
+
+    private interface ThrowingRunnable {
+        void run() throws Exception;
     }
 }

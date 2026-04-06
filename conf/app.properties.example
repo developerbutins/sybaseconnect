@@ -1,24 +1,33 @@
-runtime.javaHome=/opt/openjdk-jre-11.0.22-1
-runtime.jconnectJar=/opt/sybase/jconnect/jconn4.jar
-runtime.jtdsJar=/opt/sybase/jtds/jtds-1.3.1.jar
+runtime.javaHome=C:\\Java\\jdk-11
+runtime.jconnectJar=C:\\sybase\\drivers\\jconn4.jar
+runtime.jtdsJar=C:\\sybase\\drivers\\jtds-1.3.1.jar
 
 app.defaultConnection=prod_fin_read
 
+conn.prod_fin_read.label=Finance Read
+conn.prod_fin_read.environment=prod
 conn.prod_fin_read.driver=jconnect
 conn.prod_fin_read.host=10.1.1.10
 conn.prod_fin_read.port=5000
 conn.prod_fin_read.database=finance
+conn.prod_fin_read.allowedDatabases=finance,finance_reporting
 conn.prod_fin_read.user=report_user
 
+conn.prod_fin_write.label=Finance Write
+conn.prod_fin_write.environment=prod
 conn.prod_fin_write.driver=jconnect
 conn.prod_fin_write.host=10.1.1.10
 conn.prod_fin_write.port=5000
 conn.prod_fin_write.database=finance
+conn.prod_fin_write.allowedDatabases=finance
 conn.prod_fin_write.user=batch_user
 
+conn.prod_hr_read.label=HR Read
+conn.prod_hr_read.environment=prod
 conn.prod_hr_read.driver=jtds
 conn.prod_hr_read.host=10.1.2.20
 conn.prod_hr_read.port=5000
 conn.prod_hr_read.database=hr
+conn.prod_hr_read.allowedDatabases=hr,hr_reporting
 conn.prod_hr_read.user=hr_reader
 

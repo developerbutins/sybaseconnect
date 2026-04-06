@@ -1,25 +1,44 @@
 # sybaseconnect
 
-A zero-dependency Java CLI for Sybase ASE 12.5 style workflows.
+A Windows-first Java MCP server for Sybase ASE 12.5.
 
-## Features
+## Current direction
 
-- Multiple connection aliases
-- Separate public and private configuration
-- `jConnect` and `jTDS` driver selection per alias
-- SQL query and statement execution
-- View querying
-- CSV and JSON export
-- Stored procedure execution with IN/OUT parameters and result sets
-- Interactive shell with connection switching and transactions
+This repository has been refactored from a command-line Sybase utility into a Model Context Protocol (MCP) server that:
 
-## Layout
+- uses preconfigured Sybase instances and databases
+- supports MCP prompts, resources, tools, and client-side elicitation
+- runs on OpenJDK 11
+- targets Windows as the primary runtime environment
+- uses external `jConnect` / `jTDS` JDBC driver jars
 
-- `bin/sybase.sh`: runtime launcher
-- `conf/app.properties.example`: public configuration template
-- `conf/secrets.properties.example`: local secret template
-- `scripts/build.sh`: builds a distributable layout
-- `scripts/test.sh`: compiles and runs self-tests
+The old CLI-oriented classes still exist in places as compatibility helpers for tests and reusable parsing logic, but the primary runtime is now `com.sybaseconnect.mcp.McpServerMain`.
+
+## Configuration
+
+Public runtime and instance config lives in `conf/app.properties`.
+Secrets live in `conf/secrets.properties`.
+
+Copy the example secret file before running:
+
+```bash
+cp conf/secrets.properties.example conf/secrets.properties
+```
+
+Example instance metadata supports labels, environments, and selectable databases:
+
+```properties
+conn.prod_fin_read.label=Finance Read
+conn.prod_fin_read.environment=prod
+conn.prod_fin_read.allowedDatabases=finance,finance_reporting
+```
+
+Password priority remains:
+
+1. `--password`
+2. `SYBASE_PASSWORD_<ALIAS>`
+3. `SYBASE_PASSWORD`
+4. `secret.<alias>.password`
 
 ## Build
 
@@ -27,7 +46,7 @@ A zero-dependency Java CLI for Sybase ASE 12.5 style workflows.
 ./scripts/build.sh
 ```
 
-Build output is written to `dist/`.
+This compiles the Java sources and produces `dist/lib/sybaseconnect-app.jar`.
 
 ## Test
 
@@ -35,55 +54,119 @@ Build output is written to `dist/`.
 ./scripts/test.sh
 ```
 
-## Runtime configuration
+## Windows launch
 
-Edit `conf/app.properties` for public settings and create `conf/secrets.properties`
-from the example template for local passwords:
+After building, use either of these entrypoints:
 
-```bash
-cp conf/secrets.properties.example conf/secrets.properties
-```
+- `windows/run-mcp.bat`
+- `windows/run-mcp.ps1`
 
-Public configuration goes into `conf/app.properties`.
-Passwords go into `conf/secrets.properties`.
+They launch `com.sybaseconnect.mcp.McpServerMain` with `conf/app.properties` and `conf/secrets.properties`.
 
-Password priority:
+## MCP transport
 
-1. `--password`
-2. `SYBASE_PASSWORD_<ALIAS>`
-3. `SYBASE_PASSWORD`
-4. `secret.<alias>.password`
+The current MCP server uses newline-delimited JSON-RPC over standard input/output. It implements:
 
-The alias environment variable name is normalized to upper case with non-alphanumeric
-characters replaced by `_`.
+- `initialize`
+- `tools/list`
+- `tools/call`
+- `resources/list`
+- `resources/read`
+- `prompts/list`
+- `prompts/get`
 
-## Example commands
+If the client advertises elicitation capability, the server can actively request staged selections such as instance, database, and destructive-action confirmation.
 
-```bash
-./bin/sybase.sh connections
-./bin/sybase.sh test --conn prod_fin_read
-./bin/sybase.sh query --conn prod_fin_read --sql "select top 5 * from dbo.accounts"
-./bin/sybase.sh view --conn prod_fin_read --name dbo.accounts_v --limit 20
-./bin/sybase.sh exec --conn prod_fin_write --sql "update dbo.jobs set status = 'DONE' where job_id = 1001"
-./bin/sybase.sh export --conn prod_fin_read --sql "select * from dbo.accounts" --file out/accounts.csv --format csv
-./bin/sybase.sh proc --conn prod_fin_write --name dbo.run_job --in job_id=1001 --out status=INTEGER
-./bin/sybase.sh shell --conn prod_fin_read
-```
+## MCP tools
 
-## Stored procedure notes
+### Discovery and connectivity
 
-Procedure parameter order follows the order of repeated `--in` and `--out` flags, for example:
+- `list_instances`
+- `list_databases`
+- `test_connection`
 
-```bash
-./bin/sybase.sh proc --name dbo.my_proc --in p_id=10 --out p_status=INTEGER --in p_flag=Y
-```
+### Query and statement execution
+
+- `run_select`
+- `run_statement`
+
+### Object browsing and inspection
+
+- `list_db_objects`
+- `describe_table`
+- `describe_view`
+- `describe_procedure`
+- `call_procedure`
+
+### Table operations
+
+- `create_table`
+- `alter_table`
+- `drop_table`
+
+### View operations
+
+- `create_view`
+- `alter_view`
+- `drop_view`
+
+### Stored procedure operations
+
+- `create_procedure`
+- `alter_procedure`
+- `drop_procedure`
+
+Notes:
+- Most tools can omit `instance` and `database` when the client supports elicitation.
+- Drop tools require an explicit `YES` confirmation through elicitation when supported.
+- `create_table` / `alter_table` currently accept raw SQL-like column or clause fragments rather than a fully typed schema model.
+
+## MCP resources
+
+### Root and instance resources
+
+- `sybase://instances`
+- `sybase://instances/{instance}`
+- `sybase://instances/{instance}/databases`
+
+### Database collection resources
+
+- `sybase://instances/{instance}/databases/{db}/objects`
+- `sybase://instances/{instance}/databases/{db}/tables`
+- `sybase://instances/{instance}/databases/{db}/views`
+- `sybase://instances/{instance}/databases/{db}/procedures`
+
+### Object detail resources
+
+- `sybase://instances/{instance}/databases/{db}/tables/{table}`
+- `sybase://instances/{instance}/databases/{db}/views/{view}`
+- `sybase://instances/{instance}/databases/{db}/procedures/{proc}`
+
+The detailed resources return JSON payloads shaped from JDBC metadata.
+
+## MCP prompts
+
+- `select_instance_and_database`
+- `explore_database_objects`
+- `generate_select_query`
+- `prepare_procedure_call`
+
+These prompts are lightweight helpers; the main interaction path is through tools and resources.
 
 ## Distribution notes
 
-The target machine only needs:
+The target machine needs:
 
-- a Java runtime
+- Java 11+
 - the built application jar
 - `conf/app.properties`
 - `conf/secrets.properties`
-- the `jConnect` and `jTDS` jars referenced by configuration
+- the configured `jConnect` and/or `jTDS` jars
+
+## Current implementation notes
+
+- `src/main/java/com/sybaseconnect/mcp/McpServerMain.java` is the MCP runtime entrypoint.
+- `src/main/java/com/sybaseconnect/sybase/SybaseService.java` is the main service layer over JDBC.
+- `src/main/java/com/sybaseconnect/config/` holds config parsing and connection profile metadata.
+- `src/main/java/com/sybaseconnect/domain/` holds transport-friendly DTOs for metadata and mutation results.
+- `src/test/java/com/sybaseconnect/SelfTestMain.java` remains the custom self-test harness.
