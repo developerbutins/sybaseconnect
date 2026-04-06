@@ -281,12 +281,12 @@ public final class SybaseService {
     }
 
     public MutationResult createProcedure(String alias, String cliPassword, String database, String procedureName, String bodySql) throws Exception {
-        String sql = "create procedure " + requireObjectName(procedureName) + " as " + requireSqlBody(bodySql);
+        String sql = "create procedure " + requireObjectName(procedureName) + " " + requireSqlBody(bodySql);
         return executeObjectMutation(alias, cliPassword, database, sql, "create", "procedure", procedureName);
     }
 
     public MutationResult alterProcedure(String alias, String cliPassword, String database, String procedureName, String bodySql) throws Exception {
-        String sql = "alter procedure " + requireObjectName(procedureName) + " as " + requireSqlBody(bodySql);
+        String sql = "alter procedure " + requireObjectName(procedureName) + " " + requireSqlBody(bodySql);
         return executeObjectMutation(alias, cliPassword, database, sql, "alter", "procedure", procedureName);
     }
 

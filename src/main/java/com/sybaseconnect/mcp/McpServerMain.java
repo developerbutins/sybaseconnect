@@ -156,8 +156,8 @@ public final class McpServerMain {
         tools.add(tool("create_view", "Create a view from a SELECT definition.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("view"), requiredString("selectSql"))));
         tools.add(tool("alter_view", "Alter a view from a SELECT definition.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("view"), requiredString("selectSql"))));
         tools.add(tool("drop_view", "Drop a view.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("view"))));
-        tools.add(tool("create_procedure", "Create a stored procedure from a SQL body.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("procedure"), requiredString("bodySql"))));
-        tools.add(tool("alter_procedure", "Alter a stored procedure from a SQL body.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("procedure"), requiredString("bodySql"))));
+        tools.add(tool("create_procedure", "Create a stored procedure. bodySql must include the full parameter list and AS clause, e.g. '@p_id int as select * from t where id = @p_id'.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("procedure"), requiredString("bodySql"))));
+        tools.add(tool("alter_procedure", "Alter a stored procedure. bodySql must include the full parameter list and AS clause.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("procedure"), requiredString("bodySql"))));
         tools.add(tool("drop_procedure", "Drop a stored procedure.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("procedure"))));
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("tools", tools);
