@@ -150,8 +150,8 @@ public final class McpServerMain {
         tools.add(tool("describe_view", "Describe a view. If instance is omitted and the client supports elicitation, the server will ask for one.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), optionalString("schema"), requiredString("view"))));
         tools.add(tool("describe_procedure", "Describe a stored procedure. If instance is omitted and the client supports elicitation, the server will ask for one.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), optionalString("schema"), requiredString("procedure"))));
         tools.add(tool("call_procedure", "Call a stored procedure with ordered IN/OUT params. If instance is omitted and the client supports elicitation, the server will ask for one.", procedureCallSchema()));
-        tools.add(tool("create_table", "Create a table from raw column definitions.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("table"), requiredArray("columns"))));
-        tools.add(tool("alter_table", "Alter a table with one or more clauses.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("table"), requiredArray("clauses"))));
+        tools.add(tool("create_table", "Create a table from raw column definitions. Each column definition is a SQL fragment, e.g. 'emp_id int not null'. Column definitions must not include trailing semicolons.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("table"), requiredArray("columns"))));
+        tools.add(tool("alter_table", "Alter a table with one or more SQL clauses, e.g. 'add z int null'. Sybase ASE requires NULL or a DEFAULT clause when adding a column to a table that already contains rows.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("table"), requiredArray("clauses"))));
         tools.add(tool("drop_table", "Drop a table.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("table"))));
         tools.add(tool("create_view", "Create a view from a SELECT definition.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("view"), requiredString("selectSql"))));
         tools.add(tool("alter_view", "Alter a view from a SELECT definition.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("view"), requiredString("selectSql"))));
@@ -184,13 +184,13 @@ public final class McpServerMain {
         if ("run_select".equals(name)) {
             String instance = ensureInstance(arguments, name);
             String database = ensureDatabase(arguments, instance, name);
-            QueryResult result = sybaseService.runSelect(instance, optionalString(arguments, "password"), qualifySqlWithDatabase(database, requiredString(arguments, "sql")));
+            QueryResult result = sybaseService.runSelect(instance, optionalString(arguments, "password"), database, requiredString(arguments, "sql"));
             return queryResult(result);
         }
         if ("run_statement".equals(name)) {
             String instance = ensureInstance(arguments, name);
             String database = ensureDatabase(arguments, instance, name);
-            int count = sybaseService.runStatement(instance, optionalString(arguments, "password"), qualifySqlWithDatabase(database, requiredString(arguments, "sql")));
+            int count = sybaseService.runStatement(instance, optionalString(arguments, "password"), database, requiredString(arguments, "sql"));
             return textResult("Affected rows: " + count, singletonMap("affectedRows", Integer.valueOf(count)));
         }
         if ("list_db_objects".equals(name)) {
@@ -238,7 +238,8 @@ public final class McpServerMain {
         }
         if ("call_procedure".equals(name)) {
             String instance = ensureInstance(arguments, name);
-            ProcedureResult result = sybaseService.callProcedure(instance, optionalString(arguments, "password"), buildProcedureCall(arguments));
+            String database = ensureDatabase(arguments, instance, name);
+            ProcedureResult result = sybaseService.callProcedure(instance, optionalString(arguments, "password"), database, buildProcedureCall(arguments));
             List<Map<String, Object>> resultSets = new ArrayList<Map<String, Object>>();
             for (int i = 0; i < result.getResultSets().size(); i++) {
                 QueryResult item = result.getResultSets().get(i);
@@ -594,12 +595,6 @@ public final class McpServerMain {
         }
     }
 
-    private String qualifySqlWithDatabase(String database, String sql) {
-        if (database == null || database.trim().isEmpty()) {
-            return sql;
-        }
-        return sql;
-    }
 
     private String instanceChoiceDescription() {
         List<ConnectionProfile> profiles = sybaseService.listInstances();

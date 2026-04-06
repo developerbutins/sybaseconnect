@@ -1,4 +1,9 @@
 build/
 dist/
+drive/
+.DS_Store
 conf/secrets.properties
+conf/secrets.properties.*
+conf/app.properties.*
+conf/freetds.conf
 

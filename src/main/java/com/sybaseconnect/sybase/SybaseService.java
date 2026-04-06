@@ -83,29 +83,38 @@ public final class SybaseService {
         }
     }
 
-    public QueryResult runSelect(String alias, String cliPassword, String sql) throws Exception {
+    public QueryResult runSelect(String alias, String cliPassword, String database, String sql) throws Exception {
         ensureReadOnlySql(sql);
         Connection connection = openConnection(alias, cliPassword);
         try {
+            if (database != null && database.trim().length() > 0) {
+                safeSetCatalog(connection, database.trim());
+            }
             return databaseClient.executeQuery(connection, sql);
         } finally {
             connection.close();
         }
     }
 
-    public int runStatement(String alias, String cliPassword, String sql) throws Exception {
+    public int runStatement(String alias, String cliPassword, String database, String sql) throws Exception {
         ensureStatementSql(sql);
         Connection connection = openConnection(alias, cliPassword);
         try {
+            if (database != null && database.trim().length() > 0) {
+                safeSetCatalog(connection, database.trim());
+            }
             return databaseClient.executeStatement(connection, sql);
         } finally {
             connection.close();
         }
     }
 
-    public ProcedureResult callProcedure(String alias, String cliPassword, ProcedureCall call) throws Exception {
+    public ProcedureResult callProcedure(String alias, String cliPassword, String database, ProcedureCall call) throws Exception {
         Connection connection = openConnection(alias, cliPassword);
         try {
+            if (database != null && database.trim().length() > 0) {
+                safeSetCatalog(connection, database.trim());
+            }
             return databaseClient.callProcedure(connection, call);
         } finally {
             connection.close();

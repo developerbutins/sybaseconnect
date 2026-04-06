@@ -153,6 +153,71 @@ The detailed resources return JSON payloads shaped from JDBC metadata.
 
 These prompts are lightweight helpers; the main interaction path is through tools and resources.
 
+## Windows deploy process (verified in Parallels)
+
+The following Windows setup flow has already been validated as far as MCP startup and handshake are concerned.
+
+### Verified directory layout
+
+```text
+C:\work\sybaseconnect
+C:\sybase\drivers\jconn4.jar
+C:\sybase\drivers\jtds-1.3.1.jar
+```
+
+### Verified Java runtime
+
+Windows Java was installed successfully via MSI and validated with `java -version` on the Windows VM.
+
+`runtime.javaHome` must point to the JDK root directory, not the `bin` directory.
+
+### Verified `conf/app.properties`
+
+```properties
+runtime.javaHome=C:\path\to\jdk-11
+runtime.jconnectJar=C:\sybase\drivers\jconn4.jar
+runtime.jtdsJar=C:\sybase\drivers\jtds-1.3.1.jar
+
+app.defaultConnection=local_test
+
+conn.local_test.label=Local Test
+conn.local_test.environment=dev
+conn.local_test.driver=jconnect
+conn.local_test.host=127.0.0.1
+conn.local_test.port=5000
+conn.local_test.database=tempdb
+conn.local_test.allowedDatabases=tempdb
+conn.local_test.user=sa
+```
+
+### Verified `conf/secrets.properties`
+
+```properties
+secret.local_test.password=change_me
+```
+
+### Startup validation sequence
+
+From `C:\work\sybaseconnect`, the following worked:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\windows\run-mcp.ps1
+```
+
+The process starts quietly and waits on stdio; this is expected MCP server behavior.
+
+### Verified MCP smoke test
+
+The following flow was confirmed to work on Windows:
+
+- start the server with `run-mcp.ps1`
+- send `initialize`
+- send `notifications/initialized`
+- send `tools/list`
+- receive valid JSON-RPC responses for both `initialize` and `tools/list`
+
+This means the current Windows environment is ready for MCP runtime testing. The remaining gap is a real Sybase ASE instance for end-to-end database validation.
+
 ## Distribution notes
 
 The target machine needs:
