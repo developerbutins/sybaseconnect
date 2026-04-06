@@ -1,6 +1,5 @@
 build/
 dist/
-drive/
 .DS_Store
 conf/secrets.properties
 conf/secrets.properties.*
