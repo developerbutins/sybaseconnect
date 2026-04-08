@@ -12,6 +12,7 @@ import com.sybaseconnect.export.ExportFormat;
 import com.sybaseconnect.export.ResultExporter;
 import com.sybaseconnect.mcp.json.JsonParser;
 import com.sybaseconnect.mcp.json.JsonWriter;
+import com.sybaseconnect.sybase.SqlFileParser;
 import com.sybaseconnect.sybase.SybaseService;
 import com.sybaseconnect.sybase.SybaseSqlSupport;
 import com.sybaseconnect.util.TextTokenizer;
@@ -47,6 +48,10 @@ public final class SelfTestMain {
         testObjectNameValidation();
         testAlterValidation();
         testProcedureDetailsDefaults();
+        testSqlFileParsing();
+        testSqlFileParsingNoTrailingGo();
+        testSqlFileParsingEmpty();
+        testExportFormatDefault();
         System.out.println("Self-tests passed.");
     }
 
@@ -266,6 +271,49 @@ public final class SelfTestMain {
     private static void testProcedureDetailsDefaults() {
         ProcedureDetails details = new ProcedureDetails("finance", "dbo", "run_job", "sample");
         assertEquals(0, details.getParameters().size(), "default procedure parameters");
+    }
+
+    private static void testSqlFileParsing() throws Exception {
+        File dir = Files.createTempDirectory("sybaseconnect-sqlfile").toFile();
+        File sqlFile = new File(dir, "test.sql");
+        write(sqlFile,
+                "insert into dbo.t values (1, 'a')\n"
+                        + "go\n"
+                        + "insert into dbo.t values (2, 'b')\n"
+                        + "go\n"
+                        + "update dbo.t set name = 'c' where id = 1\n"
+                        + "go\n");
+        List<String> batches = SqlFileParser.parse(sqlFile);
+        assertEquals(3, batches.size(), "sql file batch count");
+        assertTrue(batches.get(0).startsWith("insert"), "first batch is insert");
+        assertTrue(batches.get(2).startsWith("update"), "third batch is update");
+    }
+
+    private static void testSqlFileParsingNoTrailingGo() throws Exception {
+        File dir = Files.createTempDirectory("sybaseconnect-sqlfile-notrail").toFile();
+        File sqlFile = new File(dir, "test.sql");
+        write(sqlFile,
+                "insert into dbo.t values (1, 'a')\n"
+                        + "go\n"
+                        + "insert into dbo.t values (2, 'b')\n");
+        List<String> batches = SqlFileParser.parse(sqlFile);
+        assertEquals(2, batches.size(), "sql file batch count without trailing go");
+    }
+
+    private static void testSqlFileParsingEmpty() throws Exception {
+        File dir = Files.createTempDirectory("sybaseconnect-sqlfile-empty").toFile();
+        final File sqlFile = new File(dir, "empty.sql");
+        write(sqlFile, "  \n\n  \n");
+        assertThrows("empty sql file", new ThrowingRunnable() {
+            public void run() throws Exception {
+                SqlFileParser.parse(sqlFile);
+            }
+        });
+    }
+
+    private static void testExportFormatDefault() {
+        assertEquals(ExportFormat.CSV, ExportFormat.fromValue(null), "default format is csv");
+        assertEquals(ExportFormat.JSON, ExportFormat.fromValue("json"), "json format");
     }
 
     private static void write(File file, String content) throws Exception {

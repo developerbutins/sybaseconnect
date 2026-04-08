@@ -11,6 +11,9 @@ import com.sybaseconnect.db.QueryResult;
 import com.sybaseconnect.domain.DatabaseObjectSummary;
 import com.sybaseconnect.domain.MutationResult;
 import com.sybaseconnect.domain.ProcedureDetails;
+import com.sybaseconnect.domain.SelectToFileResult;
+import com.sybaseconnect.domain.SqlFileResult;
+import com.sybaseconnect.export.ExportFormat;
 import com.sybaseconnect.domain.ProcedureParameterDetails;
 import com.sybaseconnect.domain.TableColumn;
 import com.sybaseconnect.domain.TableDetails;
@@ -23,6 +26,7 @@ import com.sybaseconnect.util.SqlTypeNames;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -159,6 +163,8 @@ public final class McpServerMain {
         tools.add(tool("create_procedure", "Create a stored procedure. bodySql must include the full parameter list and AS clause, e.g. '@p_id int as select * from t where id = @p_id'.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("procedure"), requiredString("bodySql"))));
         tools.add(tool("alter_procedure", "Alter a stored procedure. bodySql must include the full parameter list and AS clause.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("procedure"), requiredString("bodySql"))));
         tools.add(tool("drop_procedure", "Drop a stored procedure.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("procedure"))));
+        tools.add(tool("run_sql_file", "Execute SQL statements from a .sql file on disk. Statements are delimited by 'go' on its own line (Sybase convention). Returns a summary with statement count and total affected rows instead of inline data. Use this instead of run_statement for multi-statement scripts or bulk operations. If the source data is not SQL (e.g. a CSV file for bulk insert), first generate a .sql file with the appropriate INSERT statements, then call this tool with that file path.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("filePath"))));
+        tools.add(tool("run_select_to_file", "Execute a SELECT query and write results to a file (CSV or JSON) instead of returning inline. Returns a summary with row count, output path, and format. Use this instead of run_select when the result set would be large.", schema(optionalString("instance"), optionalString("password"), optionalString("database"), requiredString("sql"), requiredString("outputPath"), optionalString("format"))));
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("tools", tools);
         return result;
@@ -299,6 +305,30 @@ public final class McpServerMain {
             confirmDangerousMutation("Drop procedure " + requiredString(arguments, "procedure") + " in database " + database + " on instance " + instance + "?");
             return mutationResult(sybaseService.dropProcedure(instance, optionalString(arguments, "password"), database, requiredString(arguments, "procedure")));
         }
+        if ("run_sql_file".equals(name)) {
+            String instance = ensureInstance(arguments, name);
+            String database = ensureDatabase(arguments, instance, name);
+            String filePath = requiredString(arguments, "filePath");
+            SqlFileResult result = sybaseService.runSqlFile(instance, optionalString(arguments, "password"), database, new File(filePath));
+            return toolResult(
+                    mapOf("filePath", result.getFilePath(),
+                            "statementCount", Integer.valueOf(result.getStatementCount()),
+                            "totalAffectedRows", Integer.valueOf(result.getTotalAffectedRows())),
+                    "Executed " + result.getStatementCount() + " statement(s) from " + result.getFilePath() + ". Total affected rows: " + result.getTotalAffectedRows() + ".");
+        }
+        if ("run_select_to_file".equals(name)) {
+            String instance = ensureInstance(arguments, name);
+            String database = ensureDatabase(arguments, instance, name);
+            String sql = requiredString(arguments, "sql");
+            String outputPath = requiredString(arguments, "outputPath");
+            ExportFormat format = ExportFormat.fromValue(optionalString(arguments, "format"));
+            SelectToFileResult result = sybaseService.runSelectToFile(instance, optionalString(arguments, "password"), database, sql, new File(outputPath), format);
+            return toolResult(
+                    mapOf("outputPath", result.getOutputPath(),
+                            "format", result.getFormat(),
+                            "rowCount", Integer.valueOf(result.getRowCount())),
+                    "Exported " + result.getRowCount() + " row(s) to " + result.getOutputPath() + " (" + result.getFormat() + ").");
+        }
         throw new IllegalArgumentException("Unknown tool: " + name);
     }
 
@@ -416,6 +446,8 @@ public final class McpServerMain {
         prompts.add(prompt("explore_database_objects", "Explore tables, views, or procedures", listOf(argument("instance", false), argument("database", false))));
         prompts.add(prompt("generate_select_query", "Build a read-only query", listOf(argument("instance", false), argument("database", false), argument("goal", true))));
         prompts.add(prompt("prepare_procedure_call", "Prepare a stored procedure call", listOf(argument("instance", false), argument("database", false), argument("procedure", true))));
+        prompts.add(prompt("prepare_bulk_import", "Import data from a file into a Sybase table", listOf(argument("instance", false), argument("database", false), argument("table", true), argument("sourceFile", true))));
+        prompts.add(prompt("export_query_results", "Export query results to a file instead of inline", listOf(argument("instance", false), argument("database", false), argument("goal", true), argument("outputPath", false), argument("format", false))));
         return singletonMap("prompts", prompts);
     }
 
@@ -431,6 +463,29 @@ public final class McpServerMain {
             messages.add(promptMessage("user", "Create a read-only SELECT query for the stated goal: " + requiredString(arguments, "goal") + ". Do not produce INSERT/UPDATE/DELETE."));
         } else if ("prepare_procedure_call".equals(name)) {
             messages.add(promptMessage("user", "Gather ordered IN and OUT parameters for procedure " + requiredString(arguments, "procedure") + ". Preserve parameter order exactly."));
+        } else if ("prepare_bulk_import".equals(name)) {
+            String table = requiredString(arguments, "table");
+            String sourceFile = requiredString(arguments, "sourceFile");
+            messages.add(promptMessage("user",
+                    "The user wants to import data from file " + sourceFile + " into table " + table + ". "
+                    + "Steps: 1) Use describe_table to get the target table schema. "
+                    + "2) Read the source file to understand its format (CSV, TSV, JSON, etc.) and column mapping. "
+                    + "3) Generate a .sql file containing INSERT statements with 'go' delimiters between batches. "
+                    + "For large files, batch inserts in groups (e.g. 100 rows per batch) to avoid transaction log issues. "
+                    + "4) Call run_sql_file with the generated .sql file path. "
+                    + "Do NOT put INSERT SQL directly in run_statement tool arguments — always write to a .sql file first to avoid context bloat and repeated execution on conversation replay."));
+        } else if ("export_query_results".equals(name)) {
+            String goal = requiredString(arguments, "goal");
+            String outputPath = optionalString(arguments, "outputPath");
+            String format = optionalString(arguments, "format");
+            String pathHint = outputPath != null ? " Output to " + outputPath + "." : " Choose an appropriate output file path.";
+            String formatHint = format != null ? " Use " + format + " format." : " Default to CSV unless the user requests otherwise.";
+            messages.add(promptMessage("user",
+                    "The user wants to export query results to a file for: " + goal + "."
+                    + pathHint + formatHint
+                    + " Steps: 1) Build an appropriate SELECT query for the goal. "
+                    + "2) Call run_select_to_file with the SQL, output path, and format. "
+                    + "Do NOT use run_select for large result sets — always use run_select_to_file to avoid context bloat."));
         } else {
             throw new IllegalArgumentException("Unknown prompt: " + name);
         }

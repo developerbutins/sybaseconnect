@@ -17,6 +17,13 @@ import com.sybaseconnect.domain.ProcedureParameterDetails;
 import com.sybaseconnect.domain.TableColumn;
 import com.sybaseconnect.domain.TableDetails;
 
+import com.sybaseconnect.domain.SelectToFileResult;
+import com.sybaseconnect.domain.SqlFileResult;
+import com.sybaseconnect.export.ExportFormat;
+import com.sybaseconnect.export.ResultExporter;
+
+import java.io.File;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
@@ -104,6 +111,45 @@ public final class SybaseService {
                 safeSetCatalog(connection, database.trim());
             }
             return databaseClient.executeStatement(connection, sql);
+        } finally {
+            connection.close();
+        }
+    }
+
+    public SqlFileResult runSqlFile(String alias, String cliPassword, String database, File sqlFile) throws Exception {
+        List<String> batches;
+        try {
+            batches = SqlFileParser.parse(sqlFile);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Failed to read SQL file: " + e.getMessage());
+        }
+        Connection connection = openConnection(alias, cliPassword);
+        try {
+            if (database != null && database.trim().length() > 0) {
+                safeSetCatalog(connection, database.trim());
+            }
+            int totalAffected = 0;
+            int executed = 0;
+            for (int i = 0; i < batches.size(); i++) {
+                totalAffected += databaseClient.executeStatement(connection, batches.get(i));
+                executed++;
+            }
+            return new SqlFileResult(sqlFile.getAbsolutePath(), executed, totalAffected);
+        } finally {
+            connection.close();
+        }
+    }
+
+    public SelectToFileResult runSelectToFile(String alias, String cliPassword, String database, String sql, File outputFile, ExportFormat format) throws Exception {
+        ensureReadOnlySql(sql);
+        Connection connection = openConnection(alias, cliPassword);
+        try {
+            if (database != null && database.trim().length() > 0) {
+                safeSetCatalog(connection, database.trim());
+            }
+            QueryResult result = databaseClient.executeQuery(connection, sql);
+            new ResultExporter().export(result, format, outputFile);
+            return new SelectToFileResult(outputFile.getAbsolutePath(), format.extension(), result.getRows().size());
         } finally {
             connection.close();
         }
